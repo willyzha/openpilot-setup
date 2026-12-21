@@ -280,4 +280,97 @@ sudo nmcli con mod "$CONN" \
 
 4. If a weak edge-of-range AP (`< -80 dBm`) passes ICMP pings but stalls TCP/HTTPS uploads, large frames may be dropping over the RF link (test with `ping -c 4 -M do -s 1200 <gateway>` vs `-s 500 <gateway>`). You can test a smaller MTU (`802-11-wireless.mtu`), set `ipv4.never-default yes` while keeping LTE as default route, or move closer to / add a repeater for that AP.
 
+## Upgrade qcamera.ts Resolution & Wide-Angle View
+
+By default, openpilot/StarPilot encodes `qcamera.ts` from the narrow road camera at `526x330 @ 256 kbps` (~138 MB/hr). Because the Qualcomm hardware video encoder (`msm_vidc_venc`) performs hardware downscaling in real time while driving, bumping `qcam_encoder_info` in `/data/openpilot/openpilot/system/loggerd/loggerd.h` to **wide-angle `1052x660 @ 750 kbps`** (~5.6 MB/min, ~340 MB/hr) upgrades the uploaded `qcamera.ts` feed with negligible extra CPU or parked battery drain.
+
+1. Save `/data/patch_qcamera.sh` so you can re-apply the patch and rebuild `encoderd`/`loggerd` in one command after openpilot/StarPilot updates:
+```bash
+cat << 'EOF' > /data/patch_qcamera.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+HEADER="/data/openpilot/openpilot/system/loggerd/loggerd.h"
+
+python3 - "$HEADER" << 'PY'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text()
+
+replacements = [
+    (
+        "  static EncoderSettings QcamEncoderSettings() {\n"
+        "    return EncoderSettings{.encode_type = cereal::EncodeIndex::Type::QCAMERA_H264, .bitrate = 256'000, .gop_size = 15};\n"
+        "  }",
+        "  static EncoderSettings QcamEncoderSettings() {\n"
+        "    return EncoderSettings{.encode_type = cereal::EncodeIndex::Type::QCAMERA_H264, .bitrate = 750'000, .gop_size = 15};\n"
+        "  }",
+        "QcamEncoderSettings",
+    ),
+    (
+        "  .frame_width = 526,\n"
+        "  .frame_height = 330,",
+        "  .frame_width = 1052,\n"
+        "  .frame_height = 660,",
+        "qcam_encoder_info dimensions",
+    ),
+    (
+        "const LogCameraInfo narrow_road_camera_info{\n"
+        "  .thread_name = \"narrow_road_cam_encoder\",\n"
+        "  .stream_type = VISION_STREAM_NARROW_ROAD,\n"
+        "  .encoder_infos = {main_road_encoder_info, qcam_encoder_info}\n"
+        "};\n\n"
+        "const LogCameraInfo wide_road_camera_info{\n"
+        "  .thread_name = \"wide_road_cam_encoder\",\n"
+        "  .stream_type = VISION_STREAM_WIDE_ROAD,\n"
+        "  .encoder_infos = {main_wide_road_encoder_info}\n"
+        "};",
+        "const LogCameraInfo narrow_road_camera_info{\n"
+        "  .thread_name = \"narrow_road_cam_encoder\",\n"
+        "  .stream_type = VISION_STREAM_NARROW_ROAD,\n"
+        "  .encoder_infos = {main_road_encoder_info}\n"
+        "};\n\n"
+        "const LogCameraInfo wide_road_camera_info{\n"
+        "  .thread_name = \"wide_road_cam_encoder\",\n"
+        "  .stream_type = VISION_STREAM_WIDE_ROAD,\n"
+        "  .encoder_infos = {main_wide_road_encoder_info, qcam_encoder_info}\n"
+        "};",
+        "narrow/wide qcam attachment",
+    ),
+]
+
+for old, new, label in replacements:
+    if new in text:
+        print(f"Already patched: {label}")
+    elif old in text:
+        text = text.replace(old, new, 1)
+        print(f"Patched: {label}")
+    else:
+        raise SystemExit(f"ERROR: Could not find expected block for {label}")
+
+p.write_text(text)
+PY
+
+export PATH="/usr/local/venv/bin:$PATH"
+cd /data/openpilot
+scons -j4 openpilot/system/loggerd/encoderd openpilot/system/loggerd/loggerd
+EOF
+chmod 755 /data/patch_qcamera.sh
+```
+
+2. Apply and build (keep `/data/openpilot/prebuilt` intact so boot does not trigger a full rebuild):
+```bash
+/data/patch_qcamera.sh
+```
+
+3. To revert before updating StarPilot/openpilot:
+```bash
+cd /data/openpilot
+git checkout -- openpilot/system/loggerd/loggerd.h
+PATH="/usr/local/venv/bin:$PATH" scons -j4 openpilot/system/loggerd/encoderd openpilot/system/loggerd/loggerd
+```
+
+
 
