@@ -65,9 +65,9 @@ if [ ! -f /etc/systemd/system/tailscaled.service ] && sudo -n test -x /data/tail
 fi
 ```
 
-## Upgrade qcamera.ts Resolution & Wide-Angle View
+## Upgrade qcamera.ts Resolution
 
-By default, openpilot/StarPilot encodes `qcamera.ts` from the narrow road camera at `526x330 @ 256 kbps` (~138 MB/hr). Because the Qualcomm hardware video encoder (`msm_vidc_venc`) performs hardware downscaling in real time while driving, bumping `qcam_encoder_info` in `/data/openpilot/openpilot/system/loggerd/loggerd.h` to **wide-angle `1052x660 @ 750 kbps`** (~5.6 MB/min, ~340 MB/hr) upgrades the uploaded `qcamera.ts` feed with negligible extra CPU or parked battery drain.
+By default, openpilot/StarPilot encodes `qcamera.ts` from the narrow road camera at `526x330 @ 256 kbps` (~138 MB/hr). Because the Qualcomm hardware video encoder (`msm_vidc_venc`) performs hardware downscaling in real time while driving, bumping `qcam_encoder_info` in `/data/openpilot/openpilot/system/loggerd/loggerd.h` to **`1052x660 @ 750 kbps`** (~5.6 MB/min, ~340 MB/hr) on the standard road camera upgrades the uploaded `qcamera.ts` clarity with negligible extra CPU or parked battery drain.
 
 1. Save `/data/patch_qcamera.sh` so you can re-apply the patch and rebuild `encoderd`/`loggerd` in one command after openpilot/StarPilot updates:
 ```bash
@@ -100,29 +100,6 @@ replacements = [
         "  .frame_width = 1052,\n"
         "  .frame_height = 660,",
         "qcam_encoder_info dimensions",
-    ),
-    (
-        "const LogCameraInfo narrow_road_camera_info{\n"
-        "  .thread_name = \"narrow_road_cam_encoder\",\n"
-        "  .stream_type = VISION_STREAM_NARROW_ROAD,\n"
-        "  .encoder_infos = {main_road_encoder_info, qcam_encoder_info}\n"
-        "};\n\n"
-        "const LogCameraInfo wide_road_camera_info{\n"
-        "  .thread_name = \"wide_road_cam_encoder\",\n"
-        "  .stream_type = VISION_STREAM_WIDE_ROAD,\n"
-        "  .encoder_infos = {main_wide_road_encoder_info}\n"
-        "};",
-        "const LogCameraInfo narrow_road_camera_info{\n"
-        "  .thread_name = \"narrow_road_cam_encoder\",\n"
-        "  .stream_type = VISION_STREAM_NARROW_ROAD,\n"
-        "  .encoder_infos = {main_road_encoder_info}\n"
-        "};\n\n"
-        "const LogCameraInfo wide_road_camera_info{\n"
-        "  .thread_name = \"wide_road_cam_encoder\",\n"
-        "  .stream_type = VISION_STREAM_WIDE_ROAD,\n"
-        "  .encoder_infos = {main_wide_road_encoder_info, qcam_encoder_info}\n"
-        "};",
-        "narrow/wide qcam attachment",
     ),
 ]
 
